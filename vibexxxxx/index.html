@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    
+    <!-- PWA Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#4ade80">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="/app-icon.png">
+    
+    <title>Vibex Notes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+     crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+     crossorigin=""
+     onerror="console.error('Failed to load Leaflet library')"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* --- NEW: CSS Variables for Theming (Dark Mode Prep) --- */
+    :root {
+      --color-bg-primary: #ffffff;      /* white */
+      --color-bg-secondary: #f9fafb;     /* gray-50 */
+      --color-bg-tertiary: #f3f4f6;      /* gray-100 */
+
+      --color-text-primary: #1f2937;     /* gray-800 */
+      --color-text-secondary: #6b7280;   /* gray-500 */
+      --color-text-on-accent: #ffffff;   /* white */
+
+      --color-accent-primary: #16a34a; /* green-600 */
+      --color-accent-secondary: #a855f7; /* purple-500 */
+      
+      --color-border: #e5e7eb;           /* gray-200 */
+      --color-error: #ef4444;            /* red-500 */
+    }
+
+    .event-marker {
+      background-color: rgba(168, 85, 247, 0.5); /* purple-500 with 50% opacity */
+      border: 2px solid rgba(147, 51, 234, 0.8); /* purple-600 with 80% opacity */
+      border-radius: 50%;
+      box-shadow: 0 0 10px rgba(168, 85, 247, 0.8);
+      animation: pulse 2s infinite;
+      position: relative; /* Needed for positioning child elements */
+    }
+
+    /* NEW: Better distinction for private session markers */
+    .event-marker.private-marker {
+      border-color: #a78bfa; /* violet-400 */
+      box-shadow: 0 0 10px rgba(167, 139, 250, 0.8);
+    }
+
+    /* NEW: Styles for scheduled (upcoming) sessions */
+    .event-marker.scheduled .emoji-container {
+      opacity: 0.5;
+      filter: grayscale(50%);
+    }
+    .event-marker.scheduled::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(200, 200, 200, 0.2);
+      border-radius: 50%;
+    }
+    .countdown-timer {
+      position: absolute;
+      bottom: -18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: rgba(0, 0, 0, 0.6);
+      color: white;
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+    
+    /* NEW: Green "live" indicator for active sessions */
+    .active-indicator {
+      position: absolute;
+      bottom: 0px;
+      right: 0px;
+      width: 10px;
+      height: 10px;
+      background-color: #22c55e; /* green-500 */
+      border-radius: 50%;
+      border: 2px solid white;
+      box-shadow: 0 0 5px #22c55e;
+    }
+
+    /* NEW: Lock icon for private vibes */
+    .private-indicator {
+      position: absolute;
+      top: -2px;
+      left: -2px;
+      width: 18px;
+      height: 18px;
+      background-color: rgba(0, 0, 0, 0.6);
+      color: white;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      border: 1px solid white;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.3);
+    }
+    
+    /* NEW: Styles for participant avatars in popups */
+    .participant-avatars {
+      display: flex;
+      align-items: center;
+    }
+    .avatar-circle {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: bold;
+      font-size: 12px;
+      border: 2px solid white;
+      margin-left: -8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .avatar-circle:first-child {
+      margin-left: 0;
+    }
+
+    @keyframes pulse {
+      0% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(147, 51, 234, 0.7);
+      }
+      70% {
+        transform: scale(1);
+        box-shadow: 0 0 0 10px rgba(147, 51, 234, 0);
+      }
+      100% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(147, 51, 234, 0);
+      }
+    }
+
+    /* NEW: Styles for FilterChipBar */
+    .filter-chip-bar {
+      display: flex;
+      gap: 8px; /* space between chips */
+      overflow-x: auto;
+      white-space: nowrap;
+      -webkit-overflow-scrolling: touch; /* Momentum scrolling on iOS */
+      scrollbar-width: none; /* Firefox */
+      scroll-snap-type: x mandatory;
+      padding-bottom: 8px; /* Add some padding so shadow is visible */
+    }
+
+    .filter-chip-bar::-webkit-scrollbar {
+      display: none; /* Safari and Chrome */
+    }
+
+    /* NEW: Shake animation for validation errors */
+    @keyframes shake {
+      10%, 90% { transform: translateX(-1px); }
+      20%, 80% { transform: translateX(2px); }
+      30%, 50%, 70% { transform: translateX(-4px); }
+      40%, 60% { transform: translateX(4px); }
+    }
+    .shake-error {
+      animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+    }
+    
+    /* NEW: Styles for Active Session Indicator */
+    @keyframes subtle-pulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0.2); }
+      70% { box-shadow: 0 0 0 8px rgba(0, 0, 0, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); }
+    }
+    .active-session-indicator {
+      animation: subtle-pulse 2s infinite;
+    }
+
+    /* --- UX Polish Styles (Phase 7.1) --- */
+    @keyframes slide-up {
+      from { transform: translateY(100vh); }
+      to { transform: translateY(0); }
+    }
+    .modal-slide-up-panel {
+      animation: slide-up 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+    }
+    .modal-content-container {
+      transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+
+    @media (min-width: 640px) { /* On larger screens, revert to a fade-in scale-up */
+      @keyframes fade-scale-in {
+        from { transform: scale(0.95); opacity: 0; }
+        to { transform: scale(1); opacity: 1; }
+      }
+      .modal-content-container {
+        animation: fade-scale-in 0.2s ease-out forwards;
+      }
+    }
+
+    /* Horizontal scroll snapping for emoji pickers */
+    .horizontal-snap {
+      display: flex;
+      overflow-x: auto;
+      white-space: nowrap;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none; /* Firefox */
+      scroll-snap-type: x mandatory;
+    }
+    .horizontal-snap::-webkit-scrollbar {
+      display: none; /* Safari and Chrome */
+    }
+    .horizontal-snap > * {
+      scroll-snap-align: start;
+    }
+
+    /* Bottom Nav Bar Tap Animation */
+    .nav-item-tap {
+      transition: transform 0.1s ease-in-out;
+    }
+    .nav-item-tap:active {
+      transform: scale(1.1);
+    }
+    
+    /* NEW: Toast Notification Styles */
+    @keyframes toast-in {
+      from { transform: translateY(-100%); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes toast-out {
+      from { transform: translateY(0); opacity: 1; }
+      to { transform: translateY(-100%); opacity: 0; }
+    }
+    .toast {
+      animation: toast-in 0.3s ease-out forwards;
+    }
+    .toast.toast-exit {
+      animation: toast-out 0.3s ease-in forwards;
+    }
+  </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
+    "react/": "https://aistudiocdn.com/react@^19.2.0/",
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "@supabase/supabase-js": "https://aistudiocdn.com/@supabase/supabase-js@^2.78.0",
+    "react-dom": "https://aistudiocdn.com/react-dom@^19.2.0"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+  <body class="h-screen w-screen overflow-hidden bg-green-50">
+    <div id="root"></div>
+    <div id="toast-root"></div>
+    <script type="module" src="/index.tsx"></script>
+  </body>
+</html>
